@@ -118,16 +118,20 @@ impl<O: Openable> Builder<O> {
 
     /// Maximum size of all journals in bytes.
     ///
+    /// A single journal takes up to 64 MiB, or this limit if it is lower.
+    /// It is only replaced when a memtable is flushed, so a low limit also needs
+    /// a low [`max_memtable_size`](crate::KeyspaceCreateOptions::max_memtable_size).
+    ///
     /// Default = 512 MiB
     ///
     /// # Panics
     ///
-    /// Panics if < 64 MiB.
+    /// Panics if < 1 MiB.
     ///
     /// Same as `max_total_wal_size` in `RocksDB`.
     #[must_use]
     pub fn max_journaling_size(mut self, bytes: u64) -> Self {
-        assert!(bytes >= 64 * 1_024 * 1_024);
+        assert!(bytes >= 1_024 * 1_024);
 
         self.inner.max_journaling_size_in_bytes = bytes;
         self

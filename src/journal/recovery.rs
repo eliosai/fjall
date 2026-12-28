@@ -19,6 +19,7 @@ pub fn recover_journals<P: AsRef<Path>>(
     path: P,
     compression: CompressionType,
     compression_threshold: usize,
+    preallocated_bytes: u64,
 ) -> crate::Result<RecoveryResult> {
     let path = path.as_ref();
 
@@ -81,7 +82,7 @@ pub fn recover_journals<P: AsRef<Path>>(
             active: {
                 let id: JournalId = max_journal_id + 1;
 
-                Journal::create_new(path.join(format!("{id}.jnl")))?
+                Journal::create_new(path.join(format!("{id}.jnl")), preallocated_bytes)?
                     .with_compression(compression, compression_threshold)
             },
             sealed: vec![],

@@ -170,10 +170,11 @@ impl JournalManager {
         &mut self,
         journal_writer: &mut MutexGuard<Writer>,
         watermarks: Vec<EvictionWatermark>,
+        preallocated_bytes: u64,
     ) -> crate::Result<()> {
         let journal_size = journal_writer.len()?;
 
-        let (sealed_path, _) = journal_writer.rotate()?;
+        let (sealed_path, _) = journal_writer.rotate(preallocated_bytes)?;
 
         self.enqueue(Item {
             path: sealed_path,

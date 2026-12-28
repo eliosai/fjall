@@ -2,6 +2,7 @@
 // This source code is licensed under both the Apache 2.0 and MIT License
 // (found in the LICENSE-* files in the repository)
 
+use crate::journal::writer::PRE_ALLOCATED_BYTES;
 use crate::path::absolute_path;
 use lsm_tree::{Cache, CompressionType, DescriptorTable};
 use std::{
@@ -96,5 +97,10 @@ impl Config {
 
             compaction_filter_factory_assigner: None,
         }
+    }
+
+    /// Size that a journal is preallocated to, and should not outgrow.
+    pub(crate) fn journal_size(&self) -> u64 {
+        self.max_journaling_size_in_bytes.min(PRE_ALLOCATED_BYTES)
     }
 }

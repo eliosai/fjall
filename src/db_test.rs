@@ -1,4 +1,7 @@
-use crate::{AbstractTree, Database, KeyspaceCreateOptions, KvSeparationOptions};
+use crate::{
+    journal::writer::PRE_ALLOCATED_BYTES, AbstractTree, Database, KeyspaceCreateOptions,
+    KvSeparationOptions,
+};
 use test_log::test;
 
 #[test_log::test]
@@ -21,7 +24,10 @@ fn clear_recover_sealed() -> crate::Result<()> {
 
         tree.rotate_memtable_and_wait()?;
         assert!(tree.is_empty()?);
-        db.supervisor.journal.get_writer()?.rotate()?;
+        db.supervisor
+            .journal
+            .get_writer()?
+            .rotate(PRE_ALLOCATED_BYTES)?;
 
         tree.insert("b", "a")?;
         assert!(tree.contains_key("b")?);
@@ -267,7 +273,10 @@ fn recover_sealed_partially_flushed_batch() -> crate::Result<()> {
         }
         batch.commit()?;
 
-        db.supervisor.journal.get_writer()?.rotate()?;
+        db.supervisor
+            .journal
+            .get_writer()?
+            .rotate(PRE_ALLOCATED_BYTES)?;
 
         a.tree.active_memtable().size() + b.tree.active_memtable().size()
     };

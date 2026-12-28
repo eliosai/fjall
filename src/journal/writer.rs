@@ -15,7 +15,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-// TODO: this should be a database configuration
 pub const PRE_ALLOCATED_BYTES: u64 = 64 * 1_024 * 1_024;
 
 pub const JOURNAL_BUFFER_BYTES: usize = 8 * 1_024;
@@ -63,7 +62,7 @@ impl Writer {
         Ok(self.file.get_ref().metadata()?.len())
     }
 
-    pub fn rotate(&mut self) -> crate::Result<(PathBuf, PathBuf)> {
+    pub fn rotate(&mut self, preallocated_bytes: u64) -> crate::Result<(PathBuf, PathBuf)> {
         self.persist(PersistMode::SyncAll)?;
 
         log::debug!(
@@ -112,7 +111,7 @@ impl Writer {
 
         let comp = self.compression;
         let compt = self.compression_threshold;
-        *self = Self::create_new(new_path.clone())?;
+        *self = Self::create_new(new_path.clone(), preallocated_bytes)?;
         self.set_compression(comp, compt);
 
         // IMPORTANT: fsync folder on Unix
@@ -121,16 +120,16 @@ impl Writer {
         Ok((prev_path, new_path))
     }
 
-    pub fn create_new<P: Into<PathBuf>>(path: P) -> crate::Result<Self> {
+    pub fn create_new<P: Into<PathBuf>>(path: P, preallocated_bytes: u64) -> crate::Result<Self> {
         let path = path.into();
 
         let file = File::create_new(&path).inspect_err(|e| {
             log::error!("Failed to create journal file at {}: {e:?}", path.display());
         })?;
 
-        file.set_len(PRE_ALLOCATED_BYTES).inspect_err(|e| {
+        file.set_len(preallocated_bytes).inspect_err(|e| {
             log::error!(
-                "Failed to set journal file size to {PRE_ALLOCATED_BYTES}B at {}: {e:?}",
+                "Failed to set journal file size to {preallocated_bytes}B at {}: {e:?}",
                 path.display(),
             );
         })?;

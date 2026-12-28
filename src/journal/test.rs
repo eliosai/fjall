@@ -5,6 +5,7 @@ use lsm_tree::ValueType;
 use std::io::Write;
 use tempfile::tempdir;
 use test_log::test;
+use writer::PRE_ALLOCATED_BYTES;
 
 impl PartialEq<BatchItem> for crate::journal::batch_reader::ReadBatchItem {
     fn eq(&self, other: &BatchItem) -> bool {
@@ -33,7 +34,7 @@ fn journal_rotation() -> crate::Result<()> {
     let next_path = dir2.path().join("1.jnl");
 
     {
-        let journal = Journal::create_new(&path)?;
+        let journal = Journal::create_new(&path, PRE_ALLOCATED_BYTES)?;
         let mut writer = journal.get_writer()?;
 
         writer.write_batch(
@@ -45,7 +46,7 @@ fn journal_rotation() -> crate::Result<()> {
             2,
             0,
         )?;
-        writer.rotate()?;
+        writer.rotate(PRE_ALLOCATED_BYTES)?;
     }
 
     assert!(path.try_exists()?);
@@ -69,7 +70,7 @@ fn journal_recovery_active() -> crate::Result<()> {
     let next_next_path = dir2.path().join("2.jnl");
 
     {
-        let journal = Journal::create_new(&path)?;
+        let journal = Journal::create_new(&path, PRE_ALLOCATED_BYTES)?;
         let mut writer = journal.get_writer()?;
 
         writer.write_batch(
@@ -81,7 +82,7 @@ fn journal_recovery_active() -> crate::Result<()> {
             2,
             0,
         )?;
-        writer.rotate()?;
+        writer.rotate(PRE_ALLOCATED_BYTES)?;
 
         writer.write_batch(
             [
@@ -92,7 +93,7 @@ fn journal_recovery_active() -> crate::Result<()> {
             2,
             1,
         )?;
-        writer.rotate()?;
+        writer.rotate(PRE_ALLOCATED_BYTES)?;
 
         writer.write_batch(
             [
@@ -109,7 +110,7 @@ fn journal_recovery_active() -> crate::Result<()> {
     assert!(next_path.try_exists()?);
     assert!(next_next_path.try_exists()?);
 
-    let journal_recovered = Journal::recover(dir2, CompressionType::None, 0)?;
+    let journal_recovered = Journal::recover(dir2, CompressionType::None, 0, PRE_ALLOCATED_BYTES)?;
     assert_eq!(journal_recovered.active.path()?, next_next_path);
     assert_eq!(journal_recovered.sealed, &[(0, path), (1, next_path)]);
 
@@ -132,7 +133,8 @@ fn journal_recovery_active_lz4() -> crate::Result<()> {
     let next_next_path = dir2.path().join("2.jnl");
 
     {
-        let journal = Journal::create_new(&path)?.with_compression(CompressionType::Lz4, 1);
+        let journal = Journal::create_new(&path, PRE_ALLOCATED_BYTES)?
+            .with_compression(CompressionType::Lz4, 1);
         let mut writer = journal.get_writer()?;
 
         writer.write_batch(
@@ -144,7 +146,7 @@ fn journal_recovery_active_lz4() -> crate::Result<()> {
             2,
             0,
         )?;
-        writer.rotate()?;
+        writer.rotate(PRE_ALLOCATED_BYTES)?;
 
         writer.write_batch(
             [
@@ -155,7 +157,7 @@ fn journal_recovery_active_lz4() -> crate::Result<()> {
             2,
             1,
         )?;
-        writer.rotate()?;
+        writer.rotate(PRE_ALLOCATED_BYTES)?;
 
         writer.write_batch(
             [
@@ -172,7 +174,7 @@ fn journal_recovery_active_lz4() -> crate::Result<()> {
     assert!(next_path.try_exists()?);
     assert!(next_next_path.try_exists()?);
 
-    let journal_recovered = Journal::recover(dir2, CompressionType::None, 0)?;
+    let journal_recovered = Journal::recover(dir2, CompressionType::None, 0, PRE_ALLOCATED_BYTES)?;
     assert_eq!(journal_recovered.active.path()?, next_next_path);
     assert_eq!(journal_recovered.sealed, &[(0, path), (1, next_path)]);
 
@@ -191,7 +193,7 @@ fn journal_recovery_no_active() -> crate::Result<()> {
     let next_path = dir2.path().join("1.jnl");
 
     {
-        let journal = Journal::create_new(&path)?;
+        let journal = Journal::create_new(&path, PRE_ALLOCATED_BYTES)?;
 
         {
             let mut writer = journal.get_writer()?;
@@ -205,7 +207,7 @@ fn journal_recovery_no_active() -> crate::Result<()> {
                 2,
                 0,
             )?;
-            writer.rotate()?;
+            writer.rotate(PRE_ALLOCATED_BYTES)?;
         }
 
         // NOTE: Delete the new, active journal -> old journal will be
@@ -216,7 +218,7 @@ fn journal_recovery_no_active() -> crate::Result<()> {
     assert!(path.try_exists()?);
     assert!(!next_path.try_exists()?);
 
-    let journal_recovered = Journal::recover(dir2, CompressionType::None, 0)?;
+    let journal_recovered = Journal::recover(dir2, CompressionType::None, 0, PRE_ALLOCATED_BYTES)?;
     assert_eq!(journal_recovered.active.path()?, path);
     assert_eq!(journal_recovered.sealed, &[]);
 
@@ -239,7 +241,7 @@ fn journal_truncation_corrupt_bytes() -> crate::Result<()> {
     ];
 
     {
-        let journal = Journal::create_new(&path)?;
+        let journal = Journal::create_new(&path, PRE_ALLOCATED_BYTES)?;
         journal
             .get_writer()?
             .write_batch(values.iter(), values.len(), 0)?;
@@ -299,7 +301,7 @@ fn journal_truncation_repeating_start_marker() -> crate::Result<()> {
     ];
 
     {
-        let journal = Journal::create_new(&path)?;
+        let journal = Journal::create_new(&path, PRE_ALLOCATED_BYTES)?;
         journal
             .get_writer()?
             .write_batch(values.iter(), values.len(), 0)?;
@@ -367,7 +369,7 @@ fn journal_truncation_repeating_end_marker() -> crate::Result<()> {
     ];
 
     {
-        let journal = Journal::create_new(&path)?;
+        let journal = Journal::create_new(&path, PRE_ALLOCATED_BYTES)?;
         journal
             .get_writer()?
             .write_batch(values.iter(), values.len(), 0)?;
@@ -427,7 +429,7 @@ fn journal_truncation_repeating_item_marker() -> crate::Result<()> {
     ];
 
     {
-        let journal = Journal::create_new(&path)?;
+        let journal = Journal::create_new(&path, PRE_ALLOCATED_BYTES)?;
         journal
             .get_writer()?
             .write_batch(values.iter(), values.len(), 0)?;
@@ -499,7 +501,7 @@ fn journal_corrupt_batch() -> crate::Result<()> {
     let mut first_end = 0;
 
     {
-        let mut writer = Writer::create_new(&path)?;
+        let mut writer = Writer::create_new(&path, PRE_ALLOCATED_BYTES)?;
 
         for (seqno, value) in [*b"abc", *b"def", *b"ghi"].into_iter().enumerate() {
             let item = BatchItem::new(keyspace.clone(), *b"k", value, ValueType::Value);

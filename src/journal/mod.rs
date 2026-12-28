@@ -75,7 +75,7 @@ impl Journal {
         })
     }
 
-    pub fn create_new<P: AsRef<Path>>(path: P) -> crate::Result<Self> {
+    pub fn create_new<P: AsRef<Path>>(path: P, preallocated_bytes: u64) -> crate::Result<Self> {
         let path = path.as_ref();
         log::trace!("Creating new journal at {}", path.display());
 
@@ -88,7 +88,7 @@ impl Journal {
             );
         })?;
 
-        let writer = Writer::create_new(path)?;
+        let writer = Writer::create_new(path, preallocated_bytes)?;
 
         // IMPORTANT: fsync folder on Unix
         fsync_directory(folder)?;
@@ -132,7 +132,8 @@ impl Journal {
         path: P,
         compression: CompressionType,
         compression_threshold: usize,
+        preallocated_bytes: u64,
     ) -> crate::Result<RecoveryResult> {
-        recover_journals(path, compression, compression_threshold)
+        recover_journals(path, compression, compression_threshold, preallocated_bytes)
     }
 }
