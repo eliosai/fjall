@@ -7,7 +7,6 @@ pub mod item;
 use crate::{Database, Keyspace, PersistMode};
 use item::Item;
 use lsm_tree::{AbstractTree, UserKey, UserValue, ValueType};
-use std::collections::HashSet;
 
 /// An atomic write batch
 ///
@@ -130,9 +129,7 @@ impl WriteBatch {
             })?;
         }
 
-        // TODO: maybe we can use a stack alloc hashset/vec here, such as smallset
-        #[expect(clippy::mutable_key_type)]
-        let mut keyspaces_with_possible_stall = HashSet::new();
+        let mut keyspaces_with_possible_stall = Vec::<Keyspace>::new();
 
         #[expect(clippy::expect_used)]
         let keyspaces = self
@@ -157,8 +154,10 @@ impl WriteBatch {
 
             batch_size += item_size;
 
-            // IMPORTANT: Clone the handle, because we don't want to keep the keyspaces lock open
-            keyspaces_with_possible_stall.insert(item.keyspace.clone());
+            // IMPORTANT: Keep the handle, because we don't want to keep the keyspaces lock open
+            if keyspaces_with_possible_stall.last().map(|x| x.id) != Some(item.keyspace.id) {
+                keyspaces_with_possible_stall.push(item.keyspace);
+            }
         }
 
         self.db.supervisor.snapshot_tracker.publish(batch_seqno);
@@ -174,6 +173,9 @@ impl WriteBatch {
         self.db.supervisor.write_buffer_size.allocate(batch_size);
 
         // Check each affected keyspace for write stall/halt
+        keyspaces_with_possible_stall.sort_unstable_by_key(|x| x.id);
+        keyspaces_with_possible_stall.dedup_by_key(|x| x.id);
+
         for keyspace in &keyspaces_with_possible_stall {
             let memtable_size = keyspace.tree.active_memtable().size();
             keyspace.check_memtable_rotate(memtable_size);
