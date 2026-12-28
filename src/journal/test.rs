@@ -486,3 +486,63 @@ fn journal_truncation_repeating_item_marker() -> crate::Result<()> {
 
     Ok(())
 }
+
+#[test]
+#[expect(clippy::unwrap_used)]
+fn journal_corrupt_batch() -> crate::Result<()> {
+    let dir1 = tempdir()?;
+    let db = crate::Database::builder(&dir1).open()?;
+    let keyspace = db.keyspace("default", Default::default)?;
+
+    let dir2 = tempdir()?;
+    let path = dir2.path().join("0.jnl");
+    let mut first_end = 0;
+
+    {
+        let mut writer = Writer::create_new(&path)?;
+
+        for (seqno, value) in [*b"abc", *b"def", *b"ghi"].into_iter().enumerate() {
+            let item = BatchItem::new(keyspace.clone(), *b"k", value, ValueType::Value);
+            writer.write_batch(std::iter::once(&item), 1, seqno as u64)?;
+
+            if seqno == 0 {
+                first_end = writer.pos()?;
+            }
+        }
+
+        writer.persist(PersistMode::SyncAll)?;
+    }
+
+    // Mangle the second batch
+    let mut bytes = std::fs::read(&path)?;
+    let value_pos = bytes.windows(3).position(|x| x == b"def").unwrap();
+    *bytes.get_mut(value_pos).unwrap() = 0;
+    std::fs::write(&path, &bytes)?;
+
+    let read = |mode| -> crate::Result<_> {
+        let reader = JournalBatchReader::new(JournalReader::new(&path)?, mode);
+        Ok(reader
+            .map(|x| x.map(|x| x.seqno))
+            .take(2)
+            .collect::<Vec<_>>())
+    };
+
+    assert!(matches!(
+        read(RecoveryMode::AbsoluteConsistency)?[..],
+        [
+            Ok(0),
+            Err(crate::Error::JournalRecovery(
+                crate::JournalRecoveryError::ChecksumMismatch
+            ))
+        ],
+    ));
+    assert_eq!(bytes, std::fs::read(&path)?);
+
+    assert!(matches!(
+        read(RecoveryMode::TolerateCorruptTail)?[..],
+        [Ok(0)],
+    ));
+    assert_eq!(first_end, path.metadata()?.len());
+
+    Ok(())
+}

@@ -16,6 +16,7 @@ mod test;
 use self::writer::PersistMode;
 use crate::file::fsync_directory;
 use batch_reader::JournalBatchReader;
+use error::RecoveryMode;
 use lsm_tree::CompressionType;
 use reader::JournalReader;
 use recovery::{recover_journals, RecoveryResult};
@@ -115,7 +116,10 @@ impl Journal {
 
     pub fn get_reader(&self) -> crate::Result<JournalBatchReader> {
         let raw_reader = JournalReader::new(self.path()?)?;
-        Ok(JournalBatchReader::new(raw_reader))
+        Ok(JournalBatchReader::new(
+            raw_reader,
+            RecoveryMode::TolerateCorruptTail,
+        ))
     }
 
     /// Persists the journal.

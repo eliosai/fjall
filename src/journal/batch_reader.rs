@@ -2,7 +2,7 @@
 // This source code is licensed under both the Apache 2.0 and MIT License
 // (found in the LICENSE-* files in the repository)
 
-use super::reader::JournalReader;
+use super::{error::RecoveryMode, reader::JournalReader};
 use crate::{journal::entry::Entry, keyspace::InternalKeyspaceId, JournalRecoveryError};
 use lsm_tree::{SeqNo, UserKey, UserValue, ValueType};
 use std::{fs::OpenOptions, hash::Hasher};
@@ -25,6 +25,7 @@ pub struct Batch {
 #[expect(clippy::module_name_repetitions)]
 pub struct JournalBatchReader {
     reader: JournalReader,
+    mode: RecoveryMode,
     items: Vec<ReadBatchItem>,
     cleared_keyspaces: Vec<InternalKeyspaceId>,
     is_in_batch: bool,
@@ -35,9 +36,10 @@ pub struct JournalBatchReader {
 }
 
 impl JournalBatchReader {
-    pub fn new(reader: JournalReader) -> Self {
+    pub fn new(reader: JournalReader, mode: RecoveryMode) -> Self {
         Self {
             reader,
+            mode,
             items: Vec::with_capacity(10),
             cleared_keyspaces: Vec::new(),
             checksum_builder: xxhash_rust::xxh3::Xxh3::new(),
@@ -61,6 +63,19 @@ impl JournalBatchReader {
         Ok(())
     }
 
+    fn on_corrupt_batch(&self, error: JournalRecoveryError) -> crate::Result<()> {
+        if self.mode == RecoveryMode::AbsoluteConsistency {
+            return Err(crate::Error::JournalRecovery(error));
+        }
+
+        log::error!(
+            "Discarding journal {} from byte {} on, because the batch there is corrupt",
+            self.reader.path.display(),
+            self.last_valid_pos,
+        );
+        self.truncate_to(self.last_valid_pos)
+    }
+
     fn on_close(&self) -> crate::Result<()> {
         if self.is_in_batch {
             log::debug!("Invalid batch: missing terminator, but last batch, so probably incomplete, discarding to keep atomicity");
@@ -78,8 +93,6 @@ impl Iterator for JournalBatchReader {
 
     #[expect(clippy::too_many_lines)]
     fn next(&mut self) -> Option<Self::Item> {
-        use crate::Error::JournalRecovery;
-
         loop {
             let Some(item) = self.reader.next() else {
                 fail_iter!(self.on_close());
@@ -107,9 +120,8 @@ impl Iterator for JournalBatchReader {
                 Entry::End(expected_checksum) => {
                     if self.batch_counter > 0 {
                         log::error!("Invalid batch: insufficient length");
-                        return Some(Err(JournalRecovery(
-                            JournalRecoveryError::InsufficientLength,
-                        )));
+                        fail_iter!(self.on_corrupt_batch(JournalRecoveryError::InsufficientLength));
+                        return None;
                     }
 
                     if !self.is_in_batch {
@@ -126,7 +138,8 @@ impl Iterator for JournalBatchReader {
 
                     if got_checksum != expected_checksum {
                         log::error!("Invalid batch: checksum check failed, expected: {expected_checksum}, got: {got_checksum}");
-                        return Some(Err(JournalRecovery(JournalRecoveryError::ChecksumMismatch)));
+                        fail_iter!(self.on_corrupt_batch(JournalRecoveryError::ChecksumMismatch));
+                        return None;
                     }
 
                     // Reset all variables
@@ -173,7 +186,8 @@ impl Iterator for JournalBatchReader {
 
                     if self.batch_counter == 0 {
                         log::error!("Invalid batch: Expected end marker (too many items in batch)");
-                        return Some(Err(JournalRecovery(JournalRecoveryError::TooManyItems)));
+                        fail_iter!(self.on_corrupt_batch(JournalRecoveryError::TooManyItems));
+                        return None;
                     }
 
                     self.batch_counter -= 1;
@@ -203,7 +217,8 @@ impl Iterator for JournalBatchReader {
 
                     if self.batch_counter == 0 {
                         log::error!("Invalid batch: Expected end marker (too many items in batch)");
-                        return Some(Err(JournalRecovery(JournalRecoveryError::TooManyItems)));
+                        fail_iter!(self.on_corrupt_batch(JournalRecoveryError::TooManyItems));
+                        return None;
                     }
 
                     self.batch_counter -= 1;

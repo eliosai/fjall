@@ -187,7 +187,11 @@ impl Entry {
 
                 let value = match compression {
                     CompressionType::None => {
-                        debug_assert_eq!(value_len, on_disk_value_len);
+                        // NOTE: If they differ, the batch is corrupt, and its checksum will not match
+                        if value_len != on_disk_value_len {
+                            log::warn!("Journal item has mismatching value lengths: {value_len} != {on_disk_value_len}");
+                        }
+
                         Slice::from_reader(reader, on_disk_value_len as usize)?
                     }
 
@@ -263,6 +267,32 @@ mod tests {
         let deserialized_item = Entry::decode_from(&mut reader)?;
 
         assert_eq!(item, deserialized_item);
+
+        Ok(())
+    }
+
+    // https://github.com/fjall-rs/fjall/issues/365
+    #[test]
+    fn test_deserialize_torn_value_len() -> crate::Result<()> {
+        let mut bytes = Entry::Item {
+            keyspace_id: 0,
+            key: vec![1, 2, 3].into(),
+            value: vec![7; 8].into(),
+            value_type: ValueType::Value,
+            compression: CompressionType::None,
+        }
+        .encode_into_vec();
+
+        // The two value lengths are followed by the key and the value
+        let on_disk_value_len = bytes.len() - 8 - 3 - 4;
+        bytes.truncate(on_disk_value_len);
+        bytes.resize(on_disk_value_len + 4 + 3 + 8, 0);
+
+        // NOTE: The checksum of the batch will not match
+        assert!(matches!(
+            Entry::decode_from(&mut bytes.as_slice())?,
+            Entry::Item { value, .. } if value.is_empty()
+        ));
 
         Ok(())
     }

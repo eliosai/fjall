@@ -8,20 +8,24 @@
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum RecoveryMode {
-    /// The last batch in the journal may be corrupt on crash,
-    /// and will be discarded without error.
+    /// The journal ends before its first corrupt batch,
+    /// and everything after is discarded without error.
     ///
-    /// This mode will error on any other IO or consistency error, so
-    /// any data up to the tail will be consistent.
+    /// Batches that were not synced may be corrupt after a crash, and because their
+    /// blocks reach the disk in any order, intact batches may follow a corrupt one.
     ///
-    /// This is the default mode.
+    /// This is the default mode, and used for the active journal.
     #[default]
     TolerateCorruptTail,
+
+    /// Any corrupt batch is an error.
+    ///
+    /// Used for sealed journals, because they were synced as a whole.
+    AbsoluteConsistency,
     // TODO: in the future?
     /*  /// Skips corrupt (invalid checksum) batches. This may violate
     /// consistency, but will recover as much data as possible.
     SkipInvalidBatches, */
-    // TODO: absolute consistency
 }
 
 /// Errors that can occur during journal recovery
