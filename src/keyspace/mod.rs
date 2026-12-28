@@ -812,6 +812,8 @@ impl Keyspace {
             self.supervisor.snapshot_tracker.pullup();
             self.supervisor.snapshot_tracker.gc();
 
+            let mut removed = vec![];
+
             for keyspace in self
                 .supervisor
                 .keyspaces
@@ -819,16 +821,21 @@ impl Keyspace {
                 .expect("lock is poisoned")
                 .values()
             {
-                if let Err(e) = keyspace.tree.get_version_history_lock().maintenance(
+                match keyspace.tree.get_version_history_lock().maintenance(
                     keyspace.path(),
                     self.supervisor.snapshot_tracker.get_seqno_safe_to_gc(),
                 ) {
-                    log::warn!(
+                    Ok(versions) => removed.push(versions),
+                    Err(e) => log::warn!(
                         "Version history GC failed for keyspace {:?}: {e:?}",
                         keyspace.name,
-                    );
+                    ),
                 }
             }
+
+            // NOTE: Freeing the memtables of removed versions can take milliseconds,
+            // and nobody should wait for that at the keyspaces lock
+            drop(removed);
         }
 
         #[expect(clippy::expect_used)]
